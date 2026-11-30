@@ -82,5 +82,41 @@ a:hover{filter:brightness(.95)}
   </nav>
   <p class="philosophy">連絡先は、使いたい方が使ってください。<br>いらなければ消していただいて大丈夫です。</p>
 </main>
+<script>
+// 手渡しの名刺（NFC・QR）から来たときだけ、リンクの「しっぽ」（#t=…）に入っている電話番号を連絡先に足す。
+// 電話番号はこのサイトには置いていない。しっぽはサーバーに送られず、この端末の中だけで使う。
+(function(){
+  var m = /(?:^#|&)t=([A-Za-z0-9_-]+)/.exec(location.hash || ''); if(!m) return;
+  var tel;
+  try{
+    var b = m[1].replace(/-/g,'+').replace(/_/g,'/'); while(b.length % 4) b += '=';
+    var raw = atob(b); if(raw.indexOf('v1:') !== 0) return; tel = raw.slice(3);
+  }catch(e){ return; }
+  if(!/^\+?[0-9][0-9 -]{8,18}[0-9]$/.test(tel)) return;
+  // アドレス欄からしっぽを消す（このページのURLを人に送っても番号が付いていかないように）
+  try{ history.replaceState(null, '', location.pathname + location.search); }catch(e){}
+  var save = document.querySelector('a.save'); if(!save || !window.fetch || !window.Blob) return;
+  fetch(save.getAttribute('href'), {cache: 'no-cache'})
+    .then(function(r){ if(!r.ok) throw new Error('vcf'); return r.text(); })
+    .then(function(text){
+      if(/\nTEL[;:]/.test(text)) return;
+      var line = 'TEL;TYPE=CELL,VOICE:' + tel.replace(/ /g, '');
+      var v = text.replace(/\r?\nEND:VCARD\s*$/, '\r\n' + line + '\r\nEND:VCARD\r\n');
+      if(v === text) return;
+      save.href = URL.createObjectURL(new Blob([v], {type: 'text/vcard'}));
+      var dl = document.querySelector('.card dl');
+      if(dl){
+        var row = document.createElement('div'); row.className = 'tel-row';
+        var dt = document.createElement('dt'); dt.textContent = '電話';
+        var dd = document.createElement('dd'); var a = document.createElement('a');
+        a.href = 'tel:' + tel.replace(/[ -]/g, ''); a.textContent = tel; dd.appendChild(a);
+        row.appendChild(dt); row.appendChild(dd); dl.insertBefore(row, dl.firstChild);
+      }
+      var sum = document.getElementById('import-summary');
+      if(sum) sum.insertAdjacentHTML('afterbegin', '<strong>手渡しの名刺から開いたので、電話番号も入ります。</strong><br>');
+    })
+    .catch(function(){});
+})();
+</script>
 </body>
 </html>
