@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="robots" content="noindex, nofollow">
-<title>デジタル名刺ジェネレーター（試作v1.7.2）</title>
+<title>デジタル名刺ジェネレーター（試作v1.8）</title>
 <style>
   body{font-family:-apple-system,"Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif;background:#f4f6f5;color:#222;margin:0;padding:16px;}
   .wrap{max-width:720px;margin:0 auto;}
@@ -33,7 +33,7 @@
 </head>
 <body>
 <div class="wrap">
-<h1>デジタル名刺ジェネレーター（試作v1.7.2）</h1>
+<h1>デジタル名刺ジェネレーター（試作v1.8）</h1>
 <p class="note">情報を入れると、名刺ページ・連絡先ファイル（vCard）・QRコードを作ります。<br>
 <b>入力した情報はこのページの中だけで処理され、どこにも送信されません。</b>このファイル1つで動きます。</p>
 
@@ -104,7 +104,7 @@
 
 <div id="out" style="display:none;">
   <h2>1. 名刺ページ（このままアップロードして使えます）</h2>
-  <p class="note">公開版は、置き場所のフォルダ（例：card）の中に <b>index.html</b> と <b>contact.vcf</b> を並べて置いてください。URLが …/card/ の形になり、「名刺ページを置くURL」と一致します。対面版は手元で渡す用です（公開しないでください）。</p>
+  <p class="note">公開版は、置き場所のフォルダ（例：card）の中に <b>index.html</b> と <b>contact.vcf</b> を並べて置いてください。URLが …/card/ の形になり、「名刺ページを置くURL」と一致します。対面版は手元で渡す用です（公開しないでください）。<br>公開版のページは、下の「手渡し用QR」やNFCから開いた人にだけ、電話番号も連絡先に入れます（電話番号はページには入っていません）。</p>
   <div class="cols">
     <div>
       <h3>公開版（電話番号なし）</h3>
@@ -124,6 +124,7 @@
   <div class="card">
     <div class="qrbox"><div id="qr-page"></div><p><b>ページ用QR</b><br>名刺ページを開く（ロゴ表示）</p><button class="dl" data-qr="qr-page">PNGで保存</button><br><button class="dl" data-qrbig="qr-page">印刷用（大）PNG</button></div>
     <div class="qrbox"><div id="qr-vcf-pub"></div><p><b>登録用QR（公開版）</b><br>オフラインでも連絡先登録<br>電話番号は入りません</p><button class="dl" data-qr="qr-vcf-pub">PNGで保存</button><br><button class="dl" data-qrbig="qr-vcf-pub">印刷用（大）PNG</button></div>
+    <div class="qrbox"><div id="qr-hand"></div><p><b>手渡し用QR（ページ＋電話）</b><br>名刺ページを開く。このQRから来た人だけ電話番号も登録<br>NFCにも使えます</p><button class="dl" data-qr="qr-hand">PNGで保存</button><br><button class="dl" data-qrbig="qr-hand">印刷用（大）PNG</button><br><button class="dl" id="btn-copy-hand">リンクをコピー（NFC用）</button></div>
     <div class="qrbox"><div id="qr-vcf-full"></div><p><b>登録用QR（対面版）</b><br>オフラインでも連絡先登録<br>電話番号入り・対面専用</p><button class="dl" data-qr="qr-vcf-full">PNGで保存</button><br><button class="dl" data-qrbig="qr-vcf-full">印刷用（大）PNG</button></div>
     <div style="background:#eef6f0;border-radius:10px;padding:10px 12px;margin:10px 0;">
       <b>名刺交換ですぐ出したいとき</b><br>
@@ -2591,6 +2592,51 @@ function buildVCard(d, withPhone, withPhoto, backup){
   return L.map(fold).join('\r\n') + '\r\n';
 }
 
+// ===== v1.8：手渡し用リンク =====
+// 公開版の名刺ページに入れるスクリプト。リンクのしっぽ（#t=…）に電話番号があるときだけ、連絡先ファイルに足して画面にも出す。
+// 電話番号はページにもサーバーにも置かない（しっぽはサーバーに送られない）。
+function cardTagScript(){
+  var m = /(?:^#|&)t=([A-Za-z0-9_-]+)/.exec(location.hash || ''); if(!m) return;
+  var tel;
+  try{
+    var b = m[1].replace(/-/g,'+').replace(/_/g,'/'); while(b.length % 4) b += '=';
+    var raw = decodeURIComponent(escape(atob(b))); if(raw.indexOf('v1:') !== 0) return; tel = raw.slice(3);
+  }catch(e){ return; }
+  if(!/^\+?[0-9][0-9 -]{8,18}[0-9]$/.test(tel)) return;
+  try{ history.replaceState(null, '', location.pathname + location.search); }catch(e){}
+  var save = document.querySelector('a.btn'); if(!save || !window.fetch || !window.Blob) return;
+  fetch(save.getAttribute('href'), {cache: 'no-cache'})
+    .then(function(r){ if(!r.ok) throw new Error('vcf'); return r.text(); })
+    .then(function(text){
+      if(/\nTEL[;:]/.test(text)) return;
+      var v = text.replace(/\r?\nEND:VCARD\s*$/, '\r\nTEL;TYPE=CELL,VOICE:' + tel.replace(/ /g, '') + '\r\nEND:VCARD\r\n');
+      if(v === text) return;
+      save.href = URL.createObjectURL(new Blob([v], {type: 'text/vcard'}));
+      var box = document.querySelector('.contacts');
+      if(box){
+        var p = document.createElement('p'); p.className = 'tel-row'; var a = document.createElement('a');
+        a.href = 'tel:' + tel.replace(/[ -]/g, ''); a.textContent = tel;
+        p.appendChild(document.createTextNode('📞 ')); p.appendChild(a); box.insertBefore(p, box.firstChild);
+      }
+      var g = document.createElement('p'); g.className = 'guide'; g.style.fontWeight = 'bold';
+      g.textContent = '手渡しの名刺から開いたので、電話番号も連絡先に入ります。';
+      save.parentNode.insertBefore(g, save.nextSibling);
+    })
+    .catch(function(){});
+}
+// 手渡し用リンクの電話番号の形をそろえる（全角→半角）。使えない形なら null
+function handTel(v){
+  v = (v || '').trim().replace(/[０-９]/g, function(c){ return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); })
+    .replace(/[－ー―‐−]/g, '-').replace(/＋/g, '+').replace(/[()（）]/g, '').replace(/[\s　]+/g, ' ');
+  return /^\+?[0-9][0-9 -]{8,18}[0-9]$/.test(v) ? v : null;
+}
+function handLink(pageurl, tel){
+  var u = pageurl.split('#')[0];
+  var bytes = new TextEncoder().encode('v1:' + tel), bin = '';
+  for(var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return u + '#t=' + btoa(bin).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+}
+
 function buildPage(d, withPhone, vcfName){
   var rows = '';
   if(d.org || d.title) rows += '<p class="org">' + esc([d.org,d.title].filter(Boolean).join('　')) + '</p>';
@@ -2599,7 +2645,7 @@ function buildPage(d, withPhone, vcfName){
   if(withPhone && d.tel) contacts += '<p>📞 ' + esc(d.tel) + '</p>';
   if(d.url) contacts += '<p>🌐 <a href="' + esc(d.url) + '">' + esc(d.url) + '</a></p>';
   var logo = logoData ? '<img class="logo" src="' + logoData + '" alt="">' : '';
-  return '<!DOCTYPE html>\n<html lang="ja">\n<head>\n<meta charset="UTF-8">\n<meta name="viewport" content="width=device-width, initial-scale=1.0">\n<title>' + esc(d.name) + '｜デジタル名刺</title>\n<style>\nbody{font-family:-apple-system,"Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif;background:#f4f6f5;margin:0;padding:24px 16px;color:#222;}\n.card{max-width:420px;margin:24px auto;background:#fff;border-radius:16px;padding:28px 22px;box-shadow:0 2px 10px rgba(0,0,0,.08);text-align:center;}\n.logo{width:96px;height:96px;object-fit:contain;border-radius:16px;}\nh1{font-size:24px;margin:12px 0 2px;}\n.org{color:#555;margin:2px 0 10px;font-size:14px;}\n.catch{background:#eef6f0;border-radius:10px;padding:12px;font-size:15px;line-height:1.6;margin:12px 0;}\n.contacts{text-align:left;font-size:15px;line-height:1.9;margin:14px 0;word-break:break-all;}\na.btn{display:block;background:#1f7a4d;color:#fff;text-decoration:none;border-radius:10px;padding:14px;font-size:16px;margin-top:16px;}\n.guide{font-size:12px;color:#666;line-height:1.7;margin-top:12px;text-align:left;}\n</style>\n</head>\n<body>\n<div class="card">\n' + logo + '\n<h1>' + esc(d.name) + '</h1>\n' + (d.kana ? '<p class="org" style="margin:0 0 6px;font-size:12px;">' + esc(d.kana) + '</p>' : '') + rows + (d.catch ? '<div class="catch">' + esc(d.catch) + '</div>' : '') + '\n<div class="contacts">' + contacts + '</div>\n<a class="btn" href="' + vcfName + '" download>連絡先に追加する</a>\n<p class="guide">iPhoneの場合：ボタンを押すと連絡先のプレビューが出ます。「新規連絡先を作成」→右上の「完了」で登録されます（✓はプレビューを閉じるだけです）。</p>\n</div>\n</body>\n</html>';
+  return '<!DOCTYPE html>\n<html lang="ja">\n<head>\n<meta charset="UTF-8">\n<meta name="viewport" content="width=device-width, initial-scale=1.0">\n<title>' + esc(d.name) + '｜デジタル名刺</title>\n<style>\nbody{font-family:-apple-system,"Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif;background:#f4f6f5;margin:0;padding:24px 16px;color:#222;}\n.card{max-width:420px;margin:24px auto;background:#fff;border-radius:16px;padding:28px 22px;box-shadow:0 2px 10px rgba(0,0,0,.08);text-align:center;}\n.logo{width:96px;height:96px;object-fit:contain;border-radius:16px;}\nh1{font-size:24px;margin:12px 0 2px;}\n.org{color:#555;margin:2px 0 10px;font-size:14px;}\n.catch{background:#eef6f0;border-radius:10px;padding:12px;font-size:15px;line-height:1.6;margin:12px 0;}\n.contacts{text-align:left;font-size:15px;line-height:1.9;margin:14px 0;word-break:break-all;}\na.btn{display:block;background:#1f7a4d;color:#fff;text-decoration:none;border-radius:10px;padding:14px;font-size:16px;margin-top:16px;}\n.guide{font-size:12px;color:#666;line-height:1.7;margin-top:12px;text-align:left;}\n</style>\n</head>\n<body>\n<div class="card">\n' + logo + '\n<h1>' + esc(d.name) + '</h1>\n' + (d.kana ? '<p class="org" style="margin:0 0 6px;font-size:12px;">' + esc(d.kana) + '</p>' : '') + rows + (d.catch ? '<div class="catch">' + esc(d.catch) + '</div>' : '') + '\n<div class="contacts">' + contacts + '</div>\n<a class="btn" href="' + vcfName + '" download>連絡先に追加する</a>\n<p class="guide">iPhoneの場合：ボタンを押すと連絡先のプレビューが出ます。「新規連絡先を作成」→右上の「完了」で登録されます（✓はプレビューを閉じるだけです）。</p>\n</div>\n' + (withPhone ? '' : '<script>\n(' + cardTagScript.toString() + ')();\n<\/script>\n') + '</body>\n</html>';
 }
 
 var qrTexts = {};
@@ -2691,7 +2737,7 @@ function saveWithChoice(blob, name){
 }
 function saveQRImage(canvas, name){ canvas.toBlob(function(blob){ if(blob) saveWithChoice(blob, name); }, 'image/png'); }
 // 保存するQR画像のファイル名（見て分かるように日本語にする）
-var QR_NAMES = {'qr-page':'QR_ページ用', 'qr-vcf-pub':'QR_登録用_公開版_電話なし', 'qr-vcf-full':'QR_登録用_対面版_電話あり'};
+var QR_NAMES = {'qr-page':'QR_ページ用', 'qr-hand':'QR_手渡し用_ページ＋電話', 'qr-vcf-pub':'QR_登録用_公開版_電話なし', 'qr-vcf-full':'QR_登録用_対面版_電話あり'};
 var blobs = {};
 function saveBlob(name, content, type){
   blobs[name] = new Blob([content], {type:type});
@@ -2711,6 +2757,12 @@ document.querySelectorAll('[data-qr]').forEach(function(b){
   });
 });
 
+document.getElementById('btn-copy-hand').addEventListener('click', function(){
+  var t = qrTexts['qr-hand']; if(!t){ toast('ページURLと電話番号を入れて「生成する」を押すと、リンクができます。'); return; }
+  var ok = function(){ toast('手渡し用リンクをコピーしました。NFC Tools などのアプリで「URL / URI」に貼り付けて書き込めます。このリンクを人に送ると電話番号も一緒に渡るので、手渡しの相手にだけ使ってください。'); };
+  if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(ok, function(){ prompt('このリンクをコピーしてください', t); });
+  else prompt('このリンクをコピーしてください', t);
+});
 document.querySelectorAll('[data-qrbig]').forEach(function(b){
   b.addEventListener('click', function(){
     var id = b.getAttribute('data-qrbig'); var t = qrTexts[id]; if(!t) return;
@@ -2740,7 +2792,7 @@ document.getElementById('btn-sample').addEventListener('click', function(){
 // 前回の出力をすべて無効化する（失敗時や入力を変えたときに、古いQR・古いファイルが残らないように）
 function clearOutputs(){
   blobs = {}; qrTexts = {};
-  ['qr-page','qr-vcf-pub','qr-vcf-full'].forEach(function(id){ document.getElementById(id).innerHTML = ''; });
+  ['qr-page','qr-hand','qr-vcf-pub','qr-vcf-full'].forEach(function(id){ document.getElementById(id).innerHTML = ''; });
   document.getElementById('pv-pub').removeAttribute('srcdoc');
   document.getElementById('pv-full').removeAttribute('srcdoc');
   document.getElementById('out').style.display = 'none';
@@ -2787,6 +2839,11 @@ document.getElementById('btn-gen').addEventListener('click', function(){
   var msgs = [];
   if(d.pageurl){ try{ drawQR('qr-page', d.pageurl, 6); }catch(e){ document.getElementById('qr-page').innerHTML = '<p class="note">生成できませんでした</p>'; msgs.push('ページ用QR: ' + e); } }
   else { document.getElementById('qr-page').innerHTML = '<p class="note">ページURLが未入力です</p>'; }
+  var ht = handTel(d.tel);
+  if(d.pageurl && ht){ try{ drawQR('qr-hand', handLink(d.pageurl, ht), 6); }catch(e){ document.getElementById('qr-hand').innerHTML = '<p class="note">生成できませんでした</p>'; } }
+  else if(!d.pageurl) document.getElementById('qr-hand').innerHTML = '<p class="note">ページURLが未入力です</p>';
+  else if(!d.tel) document.getElementById('qr-hand').innerHTML = '<p class="note">電話番号が未入力です</p>';
+  else document.getElementById('qr-hand').innerHTML = '<p class="note">電話番号は、数字とハイフンで入れると作れます（例：090-1234-5678）</p>';
   try{ drawQR('qr-vcf-pub', vcfPub, 5); }catch(e){ document.getElementById('qr-vcf-pub').innerHTML = '<p class="note">生成できませんでした</p>'; msgs.push('登録用QR（公開版）: キャッチフレーズや情報が長すぎてQRに収まりませんでした。少し短くしてください。'); }
   try{ drawQR('qr-vcf-full', vcfFull, 5); }catch(e){ document.getElementById('qr-vcf-full').innerHTML = '<p class="note">生成できませんでした</p>'; msgs.push('登録用QR（対面版）: キャッチフレーズや情報が長すぎてQRに収まりませんでした。少し短くしてください。'); }
   err.textContent = msgs.join('\n');
@@ -3078,7 +3135,7 @@ function homeQrUrl(){
   return new URL('qr/#d=' + toB64url(JSON.stringify(payload)), location.href).href;
 }
 // ===== v1.7：Apple Watch の文字盤用の画像 =====
-var WATCH_KINDS = [['qr-vcf-full','対面版（電話あり）'],['qr-vcf-pub','公開版（電話なし）'],['qr-page','ページ用']];
+var WATCH_KINDS = [['qr-hand','手渡し用（ページ＋電話）'],['qr-vcf-full','対面版（電話あり）'],['qr-vcf-pub','公開版（電話なし）'],['qr-page','ページ用']];
 function fillWatchKinds(){
   var sel = document.getElementById('watch-kind'), keep = sel.value; sel.innerHTML = '';
   WATCH_KINDS.forEach(function(k){ if(qrTexts[k[0]]){ var o = document.createElement('option'); o.value = k[0]; o.textContent = k[1]; sel.appendChild(o); } });
